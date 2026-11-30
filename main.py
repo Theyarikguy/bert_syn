@@ -214,7 +214,7 @@ def main() -> None:
 
     cfg = PipelineConfig(wn_measure="wup", pos_filter=False)
 
-    cache = EmbeddingCache("embeddings_cache.pkl")
+    cache = EmbeddingCache("cache_store/sber_embeddings_cache.pkl")
     matcher = SBERTMatcher("all-mpnet-base-v2", cache=cache, config=cfg)
     wn_sim = RuWordNetSimilarity("ruwordnet/ruwordnet-2021.db")
 
