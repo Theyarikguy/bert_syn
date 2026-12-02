@@ -44,12 +44,12 @@ log = logging.getLogger("bert_syn")
 # =========================================================================
 
 INPUT_PATH    = "data.txt"
-RESULT_PATH   = "result.csv"
-REJECTED_PATH = "rejected.csv"
-SCORES_PATH   = "scores.csv"
+RESULT_PATH   = "file_store/result.csv"
+REJECTED_PATH = "file_store/rejected.csv"
+SCORES_PATH   = "file_store/scores.csv"
 
-MODEL_NAME = "Qwen/Qwen3-Embedding-4B"
-CACHE_PATH = "embeddings_cache.pkl"
+MODEL_NAME = "sergeyzh/rubert-large-uncased-sts"
+CACHE_PATH = "cache_store/sergeyzh_embeddings_cache.pkl"
 
 SBERT_MIN_SCORE = 0.6
 FINAL_MIN_SCORE = 0.6
