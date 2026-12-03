@@ -17,6 +17,9 @@ compare_with_gold.py — сравнение result/scores-файлов (по о�
   4. Проверка числа колонок теперь работает по реально найденному
      разделителю, поэтому предупреждение про scores-файл больше не
      теряется.
+  5. ДОБАВЛЕНЫ TOP-2/TOP-3 ACCURACY: gold среди первых двух/трёх
+     кандидатов по убыванию оценки. Мотивация: у лучших моделей gold
+     почти всегда на 2-м месте (near-miss) — это видно только по top-2.
 
 Особенности:
   * gold.csv поддерживает НЕСКОЛЬКО правильных вариантов на один ключ
@@ -29,6 +32,7 @@ compare_with_gold.py — сравнение result/scores-файлов (по о�
   * Метрики:
       coverage                 — доля gold-ключей, где есть предсказания
       top-1 accuracy           — top-1 совпал хотя бы с одним gold
+      top-2 / top-3 accuracy  — gold среди первых k кандидатов
       precision@1 (покрытых)
       recall_any               — хотя бы один gold среди предсказаний
       recall_all               — ВСЕ gold-ы среди предсказаний
@@ -68,6 +72,7 @@ MODEL_FILES = [
     "file_store/sberbank-ai/sbert_large_nlu_ru_scores.csv",
     "file_store/sergeyzh/rubert-large-uncased-sts_scores.csv",
     "file_store/Qwen/Qwen3-Embedding-4B_scores.csv",
+    "file_store/ai-forever/ru-en-RoSBERTa_scores.csv",
 ]
 
 # Путь для сводки по всем моделям (в текущей директории).
@@ -287,6 +292,8 @@ def compare_one(result_path: str,
 
     n_covered = 0
     n_top1_correct = 0
+    n_top2_correct = 0
+    n_top3_correct = 0
     n_recall_any_correct = 0
     n_recall_all_correct = 0
     n_pred_rows_in_gold = 0
@@ -314,10 +321,18 @@ def compare_one(result_path: str,
             top1 = preds[0]
             top1_match = norm_gloss(top1, GLOSS_MATCH) in gold_set
 
+            # top-2 / top-3: gold среди первых k кандидатов по убыванию оценки
+            top2_match = any(norm_gloss(p, GLOSS_MATCH) in gold_set for p in preds[:2])
+            top3_match = any(norm_gloss(p, GLOSS_MATCH) in gold_set for p in preds[:3])
+
             any_hit = bool(gold_set & preds_set)
             all_hit = gold_set.issubset(preds_set)
             if top1_match:
                 n_top1_correct += 1
+            if top2_match:
+                n_top2_correct += 1
+            if top3_match:
+                n_top3_correct += 1
             if any_hit:
                 n_recall_any_correct += 1
             if all_hit:
@@ -346,6 +361,8 @@ def compare_one(result_path: str,
 
     coverage = n_covered / n_gold if n_gold else 0.0
     top1_acc = n_top1_correct / n_gold if n_gold else 0.0
+    top2_acc = n_top2_correct / n_gold if n_gold else 0.0
+    top3_acc = n_top3_correct / n_gold if n_gold else 0.0
     precision_at1 = n_top1_correct / n_covered if n_covered else 0.0
     recall_any = n_recall_any_correct / n_gold if n_gold else 0.0
     recall_all = n_recall_all_correct / n_gold if n_gold else 0.0
@@ -376,12 +393,16 @@ def compare_one(result_path: str,
         "n_covered": n_covered,
         "n_missing": len(missing),
         "n_top1_correct": n_top1_correct,
+        "n_top2_correct": n_top2_correct,
+        "n_top3_correct": n_top3_correct,
         "n_recall_any_correct": n_recall_any_correct,
         "n_recall_all_correct": n_recall_all_correct,
         "n_pred_rows_in_gold": n_pred_rows_in_gold,
         "n_pred_rows_correct": n_pred_rows_correct,
         "coverage": coverage,
         "top1_acc": top1_acc,
+        "top2_acc": top2_acc,
+        "top3_acc": top3_acc,
         "precision_at1": precision_at1,
         "recall_any": recall_any,
         "recall_all": recall_all,
@@ -419,6 +440,10 @@ def print_summary(r: dict) -> None:
           f"({r['n_covered']}/{r['n_gold']})")
     print(f"  top-1 accuracy          = {r['top1_acc']:6.3f}   "
           f"({r['n_top1_correct']}/{r['n_gold']})")
+    print(f"  top-2 accuracy          = {r['top2_acc']:6.3f}   "
+          f"({r['n_top2_correct']}/{r['n_gold']})")
+    print(f"  top-3 accuracy          = {r['top3_acc']:6.3f}   "
+          f"({r['n_top3_correct']}/{r['n_gold']})")
     print(f"  precision@1 (покрытых)  = {r['precision_at1']:6.3f}   "
           f"({r['n_top1_correct']}/{r['n_covered']})")
     print(f"  recall_any (>=1 gold)   = {r['recall_any']:6.3f}   "
@@ -436,12 +461,14 @@ def print_side_by_side(results: list[dict]) -> None:
     if len(results) < 2:
         return
     print()
-    print("=" * 90)
+    print("=" * 98)
     print("Сводка по моделям")
-    print("=" * 90)
+    print("=" * 98)
     cols = [
         ("coverage", "cov"),
         ("top1_acc", "top1"),
+        ("top2_acc", "top2"),
+        ("top3_acc", "top3"),
         ("precision_at1", "p@1"),
         ("recall_any", "r_any"),
         ("recall_all", "r_all"),
@@ -460,7 +487,7 @@ def print_side_by_side(results: list[dict]) -> None:
 def write_summary(results: list[dict], path: str) -> None:
     header = [
         "модель", "n_gold", "n_covered", "n_missing",
-        "coverage", "top1_acc", "precision_at1",
+        "coverage", "top1_acc", "top2_acc", "top3_acc", "precision_at1",
         "recall_any", "recall_all", "cand_precision",
         "n_extra_keys", "n_extra_rows",
         "details", "missing",
@@ -472,6 +499,8 @@ def write_summary(results: list[dict], path: str) -> None:
             r["n_gold"], r["n_covered"], r["n_missing"],
             f"{r['coverage']:.4f}",
             f"{r['top1_acc']:.4f}",
+            f"{r['top2_acc']:.4f}",
+            f"{r['top3_acc']:.4f}",
             f"{r['precision_at1']:.4f}",
             f"{r['recall_any']:.4f}",
             f"{r['recall_all']:.4f}",
@@ -507,8 +536,12 @@ def main() -> None:
             seen.add(f)
             unique_files.append(f)
 
+    # пропускаем отсутствующие файлы с предупреждением (не падаем)
     results: list[dict] = []
     for path in unique_files:
+        if not Path(path).is_file():
+            log.warning("Не найден %s — пропускаю (сгенерируйте scores-файл)", path)
+            continue
         log.info("Обрабатываю: %s", path)
         r = compare_one(path, gold_by_key)
         print_summary(r)
