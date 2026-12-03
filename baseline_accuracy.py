@@ -1,93 +1,128 @@
+#!/usr/bin/env python3
 """
-Сравнение двух CSV: сколько строк из gold.csv совпадает со строками
-baseline_first_sense_result.csv.
+Подсчёт точности baseline для данных вида:
+    слово;значение_слова;синоним;значение_синонима
+(разделитель — точка с запятой, без заголовка или с заголовком).
 
-Режимы сравнения:
-  * по умолчанию — строки сравниваются целиком (после нормализации
-    пробелов), порядок строк не важен;
-  * --columns col1,col2 — сравнивать только по указанным колонкам
-    (например, слово и sense_id), имена берутся из заголовка gold.csv;
-  * --positional — построчное сравнение (i-я строка gold с i-й строкой
-    baseline), порядок важен.
+Логика оценки:
+  1. Строка gold считается верной, если такая же строка есть в baseline
+     (по умолчанию сравниваются все 4 поля; можно задать subset через --columns).
+  2. Синонимы группируются по полю «синоним» (3-я колонка).
+  3. Синоним считается распознанным, если в его группе есть ХОТЯ БЫ ОДНА
+     верная строка gold.
+  4. Точность = (число распознанных синонимов) / (общее число синонимов в gold).
 
-Вывод: число строк в gold / число совпадений / процент.
+Дополнительно выводится доля верных строк (match / всего строк gold).
 """
 import argparse
 import csv
+import sys
+from collections import defaultdict
 
 GOLD_DEFAULT = "gold.csv"
 BASE_DEFAULT = "file_store/baseline_first_sense_result.csv"
 
+# Названия колонок по формату: слово;значение_слова;синоним;значение_синонима
+FIELDS = ["word", "word_sense", "synonym", "synonym_sense"]
+SYN_FIELD = "synonym"  # поле группировки
+
 
 def norm(value: str) -> str:
-    """Нормализация значения: срез пробелов, унификация регистра."""
-    return " ".join((value or "").split()).lower()
+    """Нормализация значения: срез пробелов по краям, нижний регистр."""
+    return (value or "").strip().lower()
 
 
-def read_rows(path: str) -> tuple[list[str], list[dict]]:
-    """Читает CSV: возвращает список «сырых» строк (для позиционного
-    сравнения) и список словарей {колонка: значение}."""
-    raw_rows: list[str] = []
-    dict_rows: list[dict] = []
+def read_rows(path: str) -> list[dict]:
+    """Читает CSV с разделителем ';' и возвращает список словарей
+    {word, word_sense, synonym, synonym_sense}."""
+    rows: list[dict] = []
     with open(path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f)
-        header = next(reader, None)
-        for row in reader:
+        reader = csv.reader(f, delimiter=";")
+        for i, row in enumerate(reader):
             if not row or all(not cell.strip() for cell in row):
-                continue  # пропускаем пустые строки
-            raw_rows.append(norm(",".join(row)))
-            dict_rows.append(
-                {header[i]: row[i] if i < len(row) else "" for i in range(len(header or []))}
-            )
-    return raw_rows, dict_rows
+                continue  # пустые строки
+            # пропуск заголовка: первая строка, содержащая служебные слова
+            if i == 0 and any(
+                norm(c) in ("слово", "word", "синоним", "synonym",
+                            "значение_слова", "значение_синонима")
+                for c in row
+            ):
+                continue
+            # если строка ровно из 4 полей — берём как есть
+            if len(row) != len(FIELDS):
+                print(f"ПРЕДУПРЕЖДЕНИЕ: {path}: строка с {len(row)} полями "
+                      f"(ожидалось {len(FIELDS)}): {row} — пропущена",
+                      file=sys.stderr)
+                continue
+            rows.append({f: norm(v) for f, v in zip(FIELDS, row)})
+    return rows
 
 
-def keys_of(dict_rows: list[dict], columns: list[str]) -> list[str]:
-    out = []
-    for row in dict_rows:
-        out.append(norm("|".join(row.get(c, "") for c in columns)))
-    return out
+def row_key(row: dict, columns: list[str]) -> str:
+    return "|".join(row.get(c, "") for c in columns)
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Сравнение строк двух CSV-файлов")
+    ap = argparse.ArgumentParser(
+        description="Точность baseline: синоним верен, если хотя бы одна "
+                    "его строка из gold есть в baseline")
     ap.add_argument("--gold", default=GOLD_DEFAULT, help="путь к gold.csv")
-    ap.add_argument("--baseline", default=BASE_DEFAULT, help="путь к baseline-файлу")
-    ap.add_argument("--columns", default="",
-                    help="через запятую имена колонок для сравнения (по заголовку)")
-    ap.add_argument("--positional", action="store_true",
-                    help="сравнивать построчно (порядок строк важен)")
+    ap.add_argument("--baseline", default=BASE_DEFAULT,
+                    help="путь к baseline-файлу")
+    ap.add_argument("--columns", default="word,word_sense,synonym,synonym_sense",
+                    help="через запятую поля, по которым строка gold "
+                         "считается совпавшей (по умолчанию все 4)")
+    ap.add_argument("--show-missed", action="store_true",
+                    help="показать синонимы, у которых нет ни одного совпадения")
     args = ap.parse_args()
 
-    gold_raw, gold_dict = read_rows(args.gold)
-    base_raw, base_dict = read_rows(args.baseline)
+    gold_rows = read_rows(args.gold)
+    base_rows = read_rows(args.baseline)
 
     columns = [c.strip() for c in args.columns.split(",") if c.strip()]
+    for c in columns:
+        if c not in FIELDS:
+            ap.error(f"Неизвестная колонка '{c}'. Доступны: {', '.join(FIELDS)}")
 
-    if args.positional:
-        n = min(len(gold_raw), len(base_raw))
-        matches = sum(1 for i in range(n) if gold_raw[i] == base_raw[i])
-        mode = "построчное сравнение (порядок важен)"
-    elif columns:
-        gold_keys = keys_of(gold_dict, columns)
-        base_keys = set(keys_of(base_dict, columns))
-        matches = sum(1 for k in gold_keys if k in base_keys)
-        mode = f"сравнение по колонкам: {', '.join(columns)}"
-    else:
-        base_set = set(base_raw)
-        matches = sum(1 for line in gold_raw if line in base_set)
-        mode = "полное совпадение строки, порядок не важен"
+    # 1. Совпадение строк: строка gold верна, если её ключ есть в baseline
+    base_keys = {row_key(r, columns) for r in base_rows}
+    for r in gold_rows:
+        r["_match"] = row_key(r, columns) in base_keys
 
-    total = len(gold_raw)
-    pct = (matches / total * 100) if total else 0.0
+    # 2-3. Группировка по синониму: верен, если есть >=1 совпавшая строка
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for r in gold_rows:
+        groups[r[SYN_FIELD]].append(r)
+
+    total_rows = len(gold_rows)
+    matched_rows = sum(1 for r in gold_rows if r["_match"])
+    total_syns = len(groups)
+    hit_syns = sum(1 for g in groups.values() if any(r["_match"] for r in g))
+
+    row_pct = (matched_rows / total_rows * 100) if total_rows else 0.0
+    syn_pct = (hit_syns / total_syns * 100) if total_syns else 0.0
 
     print(f"Файл gold:      {args.gold}")
     print(f"Файл baseline:  {args.baseline}")
-    print(f"Режим:          {mode}")
-    print("-" * 40)
-    print(f"Строк в gold:        {total}")
-    print(f"Совпадающих строк:   {matches}")
-    print(f"Процент совпадений:  {pct:.2f}%")
+    print(f"Критерий совпадения строки: {', '.join(columns)}")
+    print("-" * 50)
+    print(f"Строк в gold:                 {total_rows}")
+    print(f"Верных строк (есть в baseline): {matched_rows} "
+          f"({row_pct:.2f}% строк)")
+    print("-" * 50)
+    print(f"Уникальных синонимов в gold:  {total_syns}")
+    print(f"Синонимов с >=1 верной строкой: {hit_syns}")
+    print(f"ТОЧНОСТЬ BASELINE: {hit_syns}/{total_syns} = {syn_pct:.2f}%")
+
+    if args.show_missed:
+        missed = sorted(s for s, g in groups.items()
+                        if not any(r["_match"] for r in g))
+        if missed:
+            print(f"\nСинонимы без единого совпадения ({len(missed)}):")
+            for s in missed:
+                print(f"  {s}")
+        else:
+            print("\nВсе синонимы имеют хотя бы одно совпадение.")
 
 
 if __name__ == "__main__":
