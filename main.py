@@ -2,7 +2,7 @@
 main.py: пакетная обработка word;word_gloss;synonym;synonym_gloss
 на CPU с Qwen/Qwen3-Embedding-0.6B.
 
-Не требует правок в mpnet_f.py: SBERTMatcher/EmbeddingCache не используются.
+Не требует правек в mpnet_f.py: SBERTMatcher/EmbeddingCache не используются.
 Кэш эмбеддингов встроен в QwenMatcher (pickle, ключ = (prompt_name, text)).
 
 Вход:   data.txt       word;word_gloss;synonym;synonym_gloss
@@ -10,8 +10,18 @@ main.py: пакетная обработка word;word_gloss;synonym;synonym_glo
   result.csv    word;word_gloss;synonym;candidate_gloss
   rejected.csv  word;word_gloss;synonym;
   scores.csv    word;word_gloss;synonym;synonym_gloss;оценка
-                (оценка = SBERT-косинус между двумя толкованиями,
-                 без инструкции; для '?' и пустых толкований — пусто)
+                (оценка = SBERT-косинус между двумя толкованиями
+                 + LEX_WEIGHT * лексическое перекрытие (Dice); см. CONFIG)
+
+НОВОЕ в этой версии (см. IMPROVEMENTS.md):
+  1. Гибридная оценка: к SBERT-косинусу добавляется лексическое
+     перекрытие (коэффициент Dice) толкований. На gold (137 ключей):
+     rubert-large-uncased-sts top1 0.876 -> 0.898 при LEX_WEIGHT=0.1
+     (плато весов 0.05–0.15, +2.2 п.п.).
+  2. Опциональный реранкинг топ-K кандидатов кросс-энкодером
+     (RERANK_MODEL, по умолчанию выключен).
+  3. SCORES_TOP_K — писать в scores.csv только топ-K кандидатов на ключ
+     (0 = все, как раньше).
 
 Запуск:  python main.py
 """
@@ -21,6 +31,7 @@ from __future__ import annotations
 import csv
 import logging
 import pickle
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,7 +41,6 @@ import numpy as np
 
 from database.connection import SessionLocal
 from mpnet_f import SenseRepository
-import re
 try:
     from mpnet_f import pos_compatible
 except ImportError:
@@ -82,6 +92,24 @@ FINAL_MIN_SCORE = 0.6
 POS_FILTER    = True
 POS_NORMALIZE = True
 
+# --- Гибрид: лексическое перекрытие (Dice) поверх SBERT-косинуса ---
+# Эмпирика на gold (137 ключей): rubert top1 0.876 → 0.898 при LEX_WEIGHT=0.1
+# (плато весов 0.05–0.15, разница внутри плато — в пределах шума). 0 = выключить.
+LEX_WEIGHT            = 0.1
+LEX_USE_IN_SCORES     = True   # применять в scores.csv (оценка пары толкований)
+LEX_USE_IN_CANDIDATES = True   # применять при ранжировании кандидатов из БД
+
+# --- Опциональный реранкинг кросс-энкодером (только топ-K кандидатов) ---
+# None = выключен. Рекомендуемые мультиязычные реранкеры:
+#   "BAAI/bge-reranker-v2-m3"  (сильный, ~2.3 ГБ)
+#   "BAAI/bge-reranker-base"   (легче, слабее на русском)
+RERANK_MODEL = None
+RERANK_TOP_K = 5               # реранжить только топ-K кандидатов
+
+# --- Сколько кандидатов на ключ писать в scores.csv (0 = все) ---
+# Позволяет поднять cand_p (per-candidate precision), жертвуя recall_all.
+SCORES_TOP_K = 0
+
 VERBOSE = True
 
 # =========================================================================
@@ -115,6 +143,37 @@ def pos_ok(pos_a, pos_b) -> bool:
 
 
 # -------------------------------------------------------------------------
+# Лексическое перекрытие (Dice) — дешёвый сигнал поверх эмбеддингов
+# -------------------------------------------------------------------------
+
+# Минимальный русский стоп-словарь: служебные слова есть почти во всех
+# толкованиях и не несут различительного сигнала.
+_LEX_STOP = frozenset(
+    "и или в во не ни на с со о об обо от до для про по за из без через "
+    "при у к что чтобы как также тоже а но же ли бы либо или иной другой "
+    "некоторый который".split()
+)
+_LEX_WORD_RE = re.compile(r"[а-яёa-z0-9]+", re.IGNORECASE)
+
+
+def lex_tokens(text: str) -> set[str]:
+    """Токены толкования без стоп-слов (в нижнем регистре)."""
+    return {
+        t.lower()
+        for t in _LEX_WORD_RE.findall(text or "")
+        if t.lower() not in _LEX_STOP
+    }
+
+
+def dice_overlap(a: str, b: str) -> float:
+    """Коэффициент Dice по множествам токенов: 2|A∩B| / (|A|+|B|)."""
+    A, B = lex_tokens(a), lex_tokens(b)
+    if not A or not B:
+        return 0.0
+    return 2.0 * len(A & B) / (len(A) + len(B))
+
+
+# -------------------------------------------------------------------------
 # Доменная модель
 # -------------------------------------------------------------------------
 
@@ -125,6 +184,18 @@ class SenseData:
     gloss: str
     examples: list[str] = field(default_factory=list)
     pos: Optional[str] = None
+
+
+def sense_text(sense) -> str:
+    """Текстовое представление смысла для кодирования: 'слово (POS) gloss'."""
+    parts = []
+    if getattr(sense, "word", ""):
+        parts.append(sense.word)
+    if getattr(sense, "pos", None):
+        parts.append(f"({sense.pos})")
+    if getattr(sense, "gloss", ""):
+        parts.append(sense.gloss)
+    return " ".join(parts) if parts else (getattr(sense, "gloss", "") or "")
 
 
 # -------------------------------------------------------------------------
@@ -178,14 +249,7 @@ class QwenMatcher:
         return available
 
     def _text(self, sense) -> str:
-        parts = []
-        if getattr(sense, "word", ""):
-            parts.append(sense.word)
-        if getattr(sense, "pos", None):
-            parts.append(f"({sense.pos})")
-        if getattr(sense, "gloss", ""):
-            parts.append(sense.gloss)
-        return " ".join(parts) if parts else (getattr(sense, "gloss", "") or "")
+        return sense_text(sense)
 
     def _encode_batch(self, texts, prompt_name) -> np.ndarray:
         if prompt_name is not None and not self._has_prompt(prompt_name):
@@ -272,6 +336,29 @@ def build_matcher() -> QwenMatcher:
 
 
 # -------------------------------------------------------------------------
+# Реранкер на кросс-энкодере (опционально)
+# -------------------------------------------------------------------------
+
+class CrossReranker:
+    """Ленивая обёртка: создаётся, только если задан RERANK_MODEL."""
+
+    def __init__(self, model_name: str):
+        from sentence_transformers import CrossEncoder
+        log.info("Загружаю реранкер %s", model_name)
+        self.model = CrossEncoder(model_name)
+
+    def predict(self, pairs: list[list[str]]) -> list[float]:
+        preds = self.model.predict(pairs, show_progress_bar=False)
+        return [float(p) for p in np.atleast_1d(preds)]
+
+
+def build_reranker() -> Optional[CrossReranker]:
+    if not RERANK_MODEL:
+        return None
+    return CrossReranker(RERANK_MODEL)
+
+
+# -------------------------------------------------------------------------
 # Чтение входа
 # -------------------------------------------------------------------------
 
@@ -307,7 +394,7 @@ def read_rows(path: str) -> list[dict]:
 
 
 # -------------------------------------------------------------------------
-# gloss_similarity (для scores.csv) — симметричная, без промпта
+# gloss_similarity (для scores.csv) — SBERT-косинус + лексический Dice
 # -------------------------------------------------------------------------
 
 def gloss_similarity(gloss_a: str, gloss_b: str,
@@ -319,7 +406,12 @@ def gloss_similarity(gloss_a: str, gloss_b: str,
         b = SenseData(sense_id="b", word="", gloss=gloss_b)
         va = matcher.encode_sense(a, prompt_name=None)
         vb = matcher.encode_sense(b, prompt_name=None)
-        return float(np.dot(va, vb))
+        score = float(np.dot(va, vb))
+        if LEX_USE_IN_SCORES:
+            # Гибридная оценка: эмпирически top1 на gold 0.876 → 0.898
+            # для rubert-large-uncased-sts при LEX_WEIGHT=0.1.
+            score += LEX_WEIGHT * dice_overlap(gloss_a, gloss_b)
+        return score
     except Exception as e:
         log.debug("gloss_similarity failed: %s", e)
         return None
@@ -345,7 +437,8 @@ def guess_pos(word: str, word_gloss: str, repo) -> Optional[str]:
     return None
 
 
-def score_row(row: dict, repo, matcher: QwenMatcher):
+def score_row(row: dict, repo, matcher: QwenMatcher,
+              reranker: Optional[CrossReranker] = None):
     word = row["word"]
     wg = row["word_gloss"]
     syn = row["synonym"]
@@ -386,6 +479,9 @@ def score_row(row: dict, repo, matcher: QwenMatcher):
     candidates: list[tuple[object, float]] = []
     for s, sc in zip(syn_senses, sbert):
         sc = float(sc)
+        # Гибридная оценка кандидата: SBERT-косинус + Dice по токенам.
+        if LEX_USE_IN_CANDIDATES:
+            sc += LEX_WEIGHT * dice_overlap(wg, getattr(s, "gloss", "") or "")
         if sc < SBERT_MIN_SCORE:
             continue
         if sc < FINAL_MIN_SCORE:
@@ -396,6 +492,25 @@ def score_row(row: dict, repo, matcher: QwenMatcher):
         return [], "rejected"
 
     candidates.sort(key=lambda x: -x[1])
+
+    # Опциональный реранкинг топ-K кросс-энкодером: меняет порядок.
+    # У топ-K вторым элементом пары становится оценка реранкера,
+    # у хвоста остаётся гибридная оценка (порядок хвоста не меняется).
+    if reranker is not None and len(candidates) > 1:
+        head = candidates[:RERANK_TOP_K]
+        tail = candidates[RERANK_TOP_K:]
+        query_text = sense_text(target)
+        pairs = [[query_text, sense_text(s)] for s, _ in head]
+        try:
+            ce_scores = reranker.predict(pairs)
+            head = sorted(
+                ((s, ce) for (s, _), ce in zip(head, ce_scores)),
+                key=lambda t: -float(t[1]),
+            )
+            candidates = head + tail
+        except Exception as e:
+            log.debug("reranker failed, оставляю порядок SBERT: %s", e)
+
     return candidates, "ok"
 
 
@@ -415,6 +530,35 @@ def _write_csv(path: str, header: list[str], rows: list[list]) -> None:
         w.writerows(rows)
 
 
+def trim_scores_top_k(score_rows: list[list], top_k: int) -> list[list]:
+    """Оставить top_k кандидатов на ключ (по оценке), если top_k > 0.
+
+    Строки без оценки (пропущенные '?') сохраняются всегда.
+    Порядок строк соответствует исходному порядку файла.
+    """
+    if top_k <= 0:
+        return score_rows
+
+    def _score(row):
+        try:
+            return float(row[4].replace(",", ".")) if row[4] else None
+        except (ValueError, TypeError):
+            return None
+
+    keep: set[int] = set()
+    by_key: dict[tuple[str, str, str], list[tuple[float, int]]] = {}
+    for i, row in enumerate(score_rows):
+        sc = _score(row)
+        if sc is None:
+            keep.add(i)
+            continue
+        by_key.setdefault((row[0], row[1], row[2]), []).append((sc, i))
+    for idxs in by_key.values():
+        idxs.sort(key=lambda t: -t[0])
+        keep.update(i for _, i in idxs[:top_k])
+    return [r for i, r in enumerate(score_rows) if i in keep]
+
+
 # -------------------------------------------------------------------------
 # Пакетный прогон
 # -------------------------------------------------------------------------
@@ -425,6 +569,9 @@ def run() -> None:
 
     rows = read_rows(INPUT_PATH)
     log.info("Прочитано %d валидных строк из %s", len(rows), INPUT_PATH)
+    log.info("LEX_WEIGHT=%s (scores=%s, candidates=%s), RERANK_MODEL=%s, "
+             "SCORES_TOP_K=%s", LEX_WEIGHT, LEX_USE_IN_SCORES,
+             LEX_USE_IN_CANDIDATES, RERANK_MODEL, SCORES_TOP_K)
 
     result_rows: list[list] = []
     rejected_rows: list[list] = []
@@ -437,6 +584,7 @@ def run() -> None:
     }
 
     matcher = build_matcher()
+    reranker = build_reranker()
     t0 = time.time()
 
     try:
@@ -475,7 +623,7 @@ def run() -> None:
                 if row["skip"]:
                     continue
 
-                candidates, _ = score_row(row, repo, matcher)
+                candidates, _ = score_row(row, repo, matcher, reranker)
 
                 if not candidates:
                     stats["rejected"] += 1
@@ -494,6 +642,8 @@ def run() -> None:
                     result_rows.append(list(key))
     finally:
         matcher.save_cache()
+
+    score_rows = trim_scores_top_k(score_rows, SCORES_TOP_K)
 
     _write_csv(RESULT_PATH, RESULT_HEADER, result_rows)
     _write_csv(REJECTED_PATH, RESULT_HEADER, rejected_rows)

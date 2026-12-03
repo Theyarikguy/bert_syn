@@ -1,0 +1,12 @@
+# Основной пайплайн (main.py)
+sentence-transformers>=3.0
+numpy>=1.24
+
+# База данных
+SQLAlchemy>=2.0
+
+# RuWordNet-интеграция (nltk_f.py)
+nltk
+
+# Опционально: лемматизация для лексического сигнала (Dice)
+# pymorphy3
