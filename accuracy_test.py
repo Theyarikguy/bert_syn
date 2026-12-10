@@ -67,6 +67,7 @@ GOLD_PATH = "gold.csv"
 MODEL_FILES = [
     "file_store/sberbank-ai/sbert_large_nlu_ru_scores.csv",
     "file_store/sergeyzh/rubert-large-uncased-sts_scores.csv",
+    "file_store/ai-forever/ru-en-RoSBERTa_scores.csv",
     "file_store/Qwen/Qwen3-Embedding-4B_scores.csv",
 ]
 

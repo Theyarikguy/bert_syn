@@ -1,29 +1,14 @@
-from pathlib import Path
-from sqlalchemy.orm import DeclarativeBase
+"""Создание и удаление таблиц в настроенной базе данных."""
+
 from database.connection import engine
-
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = PROJECT_ROOT / "app.db"
-
-DATABASE_URL = f"sqlite:///{DB_PATH}"
-
-print("DB will be at:", DB_PATH)
-
-
-class Base(DeclarativeBase):
-    pass
+from database.database_models import Base
 
 
 def init_db() -> None:
-    """
-    Создание таблиц базы данных
-    """
-    # создаст файл app.db и все таблицы, если их нет
+    """Создать таблицы, которых ещё нет."""
     Base.metadata.create_all(bind=engine)
 
+
 def drop_db() -> None:
-    """
-    Удаление базы данных
-    """
+    """Удалить таблицы словаря."""
     Base.metadata.drop_all(bind=engine)

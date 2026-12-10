@@ -4,6 +4,7 @@ numpy>=1.24
 
 # База данных
 SQLAlchemy>=2.0
+pydantic-settings>=2.0
 
 # RuWordNet-интеграция (nltk_f.py)
 nltk

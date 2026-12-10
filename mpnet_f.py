@@ -7,34 +7,22 @@
 
 import hashlib
 import pickle
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
 import torch
-from sentence_transformers import SentenceTransformer, CrossEncoder
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sentence_transformers import CrossEncoder, SentenceTransformer
 
-from database.connection import SessionLocal
-from database.database_models import Sense as SenseModel
-from database.database_models import Synonym as SynonymModel
-from database.database_models import Word
+from bert_syn.senses import SenseData, pos_compatible
+from database.sense_repository import SenseRepository
 
 
 # ---------------------------------------------------------------------------
-# 1. Доменные модели
+# Доменные модели
 # ---------------------------------------------------------------------------
 
-@dataclass
-class SenseData:
-    """Одно значение слова (адаптировано под модель Sense)."""
-    sense_id: int
-    word: str
-    gloss: str
-    examples: list[str] = field(default_factory=list)  # в БД примеров нет
-    pos: Optional[str] = None
 
 
 @dataclass
@@ -73,69 +61,10 @@ class SenseAlignmentResult:
     synonym_alignments: list[SynonymAlignment]
 
 
-# ---------------------------------------------------------------------------
-# 2. Слой доступа к данным (реальные запросы под нашу схему)
-# ---------------------------------------------------------------------------
-
-class SenseRepository:
-    """
-    Репозиторий над Word/Sense/Synonym.
-    Внутри кэширует результаты get_senses/get_synonyms,
-    чтобы не ходить в БД повторно для одного и того же слова.
-    """
-
-    def __init__(self, session: Session, lang: Optional[str] = 'ru'):
-        self._session = session
-        self._lang = lang
-        self._sense_cache: dict[str, list[SenseData]] = {}
-        self._synonym_cache: dict[int, list[str]] = {}
-
-    def get_senses(self, word: str) -> list[SenseData]:
-        """Все значения, у которых Word.title == word."""
-        if word in self._sense_cache:
-            return self._sense_cache[word]
-
-        stmt = (
-            select(SenseModel.id, Word.title, Word.pos, SenseModel.definition)
-            .join(Word, Word.id == SenseModel.word_id)
-            .where(Word.title == word)
-            .order_by(SenseModel.id)
-        )
-        if self._lang is not None:
-            stmt = stmt.where(Word.lang == self._lang)
-
-        rows = self._session.execute(stmt).all()
-        result = [
-            SenseData(
-                sense_id=sense_id,
-                word=title,
-                gloss=(definition or '').strip(),
-                examples=[],
-                pos=(pos.lower() if pos else None),
-            )
-            for sense_id, title, pos, definition in rows
-        ]
-        self._sense_cache[word] = result
-        return result
-
-    def get_synonyms(self, word: str, sense: SenseData) -> list[str]:
-        """Синонимы, привязанные к данному sense_id."""
-        if sense.sense_id in self._synonym_cache:
-            return self._synonym_cache[sense.sense_id]
-
-        stmt = (
-            select(SynonymModel.synonym)
-            .where(SynonymModel.sense_id == sense.sense_id)
-            .distinct()
-        )
-        rows = self._session.scalars(stmt).all()
-        result = [s for s in rows if s]
-        self._synonym_cache[sense.sense_id] = result
-        return result
 
 
 # ---------------------------------------------------------------------------
-# 3. Кэш эмбеддингов
+# Кэш эмбеддингов
 # ---------------------------------------------------------------------------
 
 class EmbeddingCache:
@@ -159,7 +88,7 @@ class EmbeddingCache:
 
 
 # ---------------------------------------------------------------------------
-# 4. SBERT-матчер
+# SBERT-матчер
 # ---------------------------------------------------------------------------
 
 class SBERTMatcher:
@@ -238,7 +167,7 @@ class SBERTMatcher:
 
 
 # ---------------------------------------------------------------------------
-# 5. Cross-encoder reranker (опционально)
+# Cross-encoder reranker (опционально)
 # ---------------------------------------------------------------------------
 
 class CrossEncoderReranker:
@@ -262,18 +191,10 @@ class CrossEncoderReranker:
         return self.model.predict(pairs).tolist()
 
 
-# ---------------------------------------------------------------------------
-# 6. Утилиты
-# ---------------------------------------------------------------------------
-
-def pos_compatible(a: Optional[str], b: Optional[str]) -> bool:
-    if a is None or b is None:
-        return True
-    return a == b
 
 
 # ---------------------------------------------------------------------------
-# 7. Главный пайплайн
+# Главный пайплайн
 # ---------------------------------------------------------------------------
 
 def align_synonyms_for_word(
@@ -367,8 +288,3 @@ def align_synonyms_for_word(
         ))
 
     return results
-
-# ---------------------------------------------------------------------------
-# 8. Точка входа
-# ---------------------------------------------------------------------------
-

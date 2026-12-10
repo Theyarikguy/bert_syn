@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Optional
 
 from database.connection import SessionLocal
-from mpnet_f import SenseRepository
+from database.sense_repository import SenseRepository
 
 log = logging.getLogger("baseline")
 
