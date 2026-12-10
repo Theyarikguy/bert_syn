@@ -56,7 +56,7 @@ FINAL_MIN_SCORE = 0.6
 
 POS_FILTER    = True
 POS_NORMALIZE = True
-
+    
 VERBOSE = True
 
 # =========================================================================
