@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from accuracy_test_2 import compare_one
+from evaluation.accuracy_test_2 import compare_one
 from bert_syn.senses import dice_overlap
 
 #Qwen/Qwen3-Embedding-4B", this model is too heavy to run on a CPU, and it is not available in the Hugging Face Hub.
@@ -67,11 +67,11 @@ def evaluator_row(row):
     return word, definition, "(candidate synonym)", synonym
 
 
-def embed(model_id, texts, data_dir, batch_size, device, offline):
+def embed(model_id, texts, cache_dir, batch_size, device, offline):
     from sentence_transformers import SentenceTransformer
 
     slug = model_id.replace("/", "_")
-    cache_path = data_dir / "cache_store" / f"{slug}_embeddings_cache.pkl"
+    cache_path = cache_dir / f"{slug}_embeddings_cache.pkl"
     cache = {}
     if cache_path.is_file():
         with cache_path.open("rb") as source:
@@ -158,8 +158,9 @@ def word_filtered_metrics(ranked, original):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=Path("."))
-    parser.add_argument("--output-dir", type=Path, default=Path("synonym_benchmark"))
+    parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument("--output-dir", type=Path, default=Path("results/synonym_benchmark"))
+    parser.add_argument("--cache-dir", type=Path, default=Path("cache_store"))
     parser.add_argument("--model", action="append", choices=MODELS)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--device", default="cpu")
@@ -181,7 +182,7 @@ def main():
         writer = csv.DictWriter(file, fieldnames=SUMMARY_FIELDS, extrasaction="ignore")
         writer.writeheader()
         for model_id in args.model or MODELS:
-            vectors = embed(model_id, texts, args.data_dir, args.batch_size, args.device, args.offline)
+            vectors = embed(model_id, texts, args.cache_dir, args.batch_size, args.device, args.offline)
             for name, (original, candidates) in datasets.items():
                 folder = args.output_dir / model_id.replace("/", "_") / name
                 folder.mkdir(parents=True, exist_ok=True)

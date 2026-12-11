@@ -19,8 +19,8 @@ import csv
 import sys
 from collections import defaultdict
 
-GOLD_DEFAULT = "gold.csv"
-BASE_DEFAULT = "file_store/baseline_first_sense_result.csv"
+GOLD_DEFAULT = "data/gold.csv"
+BASE_DEFAULT = "results/file_store/baseline_first_sense_result.csv"
 
 # Названия колонок по формату: слово;значение_слова;синоним;значение_синонима
 FIELDS = ["word", "word_sense", "synonym", "synonym_sense"]

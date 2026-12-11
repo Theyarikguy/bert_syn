@@ -25,9 +25,9 @@ LLM-доступ — любой OpenAI-совместимый API, настра�
   export LLM_MODEL=qwen3-8b
 
 Запуск:
-  python llm_rerank.py                       # tie-режим по rubert
-  python llm_rerank.py --mode full           # все ключи, все кандидаты
-  python llm_rerank.py --base file_store/ai-forever/ru-en-RoSBERTa_scores.csv
+  python -m evaluation.llm_rerank                       # tie-режим по rubert
+  python -m evaluation.llm_rerank --mode full           # все ключи, все кандидаты
+  python -m evaluation.llm_rerank --base results/file_store/ai-forever/ru-en-RoSBERTa_scores.csv
 """
 from __future__ import annotations
 
@@ -42,8 +42,8 @@ from pathlib import Path
 
 log = logging.getLogger("llm_rerank")
 
-GOLD_PATH = "gold.csv"
-DEFAULT_BASE = "file_store/sergeyzh/rubert-large-uncased-sts_scores.csv"
+GOLD_PATH = "data/gold.csv"
+DEFAULT_BASE = "results/file_store/sergeyzh/rubert-large-uncased-sts_scores.csv"
 LLM_CACHE = "llm_answers_cache.jsonl"
 
 # --- доступ к LLM (OpenAI-совместимый) ---

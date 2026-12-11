@@ -3,4 +3,4 @@ __pycache__/
 .env
 /app.db
 /cache_store/
-/summary.csv
+/results/summary.csv

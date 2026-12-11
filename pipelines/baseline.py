@@ -20,7 +20,7 @@ baseline_first_sense.py — baseline «первое значение синон�
 значение из БД». Если ваша модель не бьёт этот baseline — проблема либо в
 модели, либо в gold.
 
-Запуск: python baseline_first_sense.py
+Запуск: python -m pipelines.baseline
 """
 
 from __future__ import annotations
@@ -41,9 +41,9 @@ log = logging.getLogger("baseline")
 # =========================================================================
 
 MODEL_NAME    = "baseline_first_sense"
-INPUT_PATH    = "data.txt"
-RESULT_PATH   = f"file_store/{MODEL_NAME}_result.csv"
-REJECTED_PATH = f"file_store/{MODEL_NAME}_rejected.csv"
+INPUT_PATH    = "data/data.txt"
+RESULT_PATH   = f"results/file_store/{MODEL_NAME}_result.csv"
+REJECTED_PATH = f"results/file_store/{MODEL_NAME}_rejected.csv"
 
 # Если True — фильтровать senses синонима по POS целевого значения.
 # POS берётся эвристикой: точное совпадение word_gloss в БД. Для чисто

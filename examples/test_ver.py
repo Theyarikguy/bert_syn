@@ -15,7 +15,7 @@
                 оценивается). Строки с пустым значением одного из толкований
                 тоже получают пустую оценку.
 
-Запуск:  python main.py
+Запуск:  python -m examples.test_ver
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from typing import Optional
 import numpy as np
 
 from database.connection import SessionLocal
-from mpnet_f import (
+from bert_syn.mpnet_f import (
     pos_compatible,
     EmbeddingCache,
     SBERTMatcher,
@@ -43,10 +43,10 @@ log = logging.getLogger("bert_syn")
 # КОНФИГ — правь здесь
 # =========================================================================
 
-INPUT_PATH    = "data.txt"
-RESULT_PATH   = "file_store/result.csv"
-REJECTED_PATH = "file_store/rejected.csv"
-SCORES_PATH   = "file_store/scores.csv"
+INPUT_PATH    = "data/data.txt"
+RESULT_PATH   = "results/file_store/result.csv"
+REJECTED_PATH = "results/file_store/rejected.csv"
+SCORES_PATH   = "results/file_store/scores.csv"
 
 MODEL_NAME = "sergeyzh/rubert-large-uncased-sts"
 CACHE_PATH = "cache_store/sergeyzh_embeddings_cache.pkl"

@@ -85,8 +85,8 @@ def export_queries(db: sqlite3.Connection, seed_dir: Path, output_dir: Path) -> 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path("app.db"))
-    parser.add_argument("--seed-dir", type=Path, default=Path("."))
-    parser.add_argument("--output-dir", type=Path, default=Path("synonym_exports"))
+    parser.add_argument("--seed-dir", type=Path, default=Path("data"))
+    parser.add_argument("--output-dir", type=Path, default=Path("results/synonym_exports"))
     args = parser.parse_args()
 
     database_uri = args.db.resolve().as_uri() + "?mode=ro"

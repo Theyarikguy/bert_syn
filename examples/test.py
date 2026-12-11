@@ -1,4 +1,4 @@
-from nltk_f import RuWordNetSimilarity
+from bert_syn.nltk_f import RuWordNetSimilarity
 
 wn = RuWordNetSimilarity("ruwordnet/ruwordnet-2021.db")
 

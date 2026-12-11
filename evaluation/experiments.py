@@ -22,9 +22,9 @@ experiments.py — офлайн-стенд экспериментов: оцен�
   file_store/<...>_scores.csv (по одному на модель; 5-я колонка = оценка)
 
 Запуск:
-  python experiments.py                # сводный анализ + ансамбли
-  python experiments.py --model <путь_к_локальной_или_HF_модели> [--prefix e5|bge|none]
-  python experiments.py --reranker <путь_к_модели> [--top-k 3] [--base file_store/.../..._scores.csv]
+  python -m evaluation.experiments                # сводный анализ + ансамбли
+  python -m evaluation.experiments --model <путь_к_локальной_или_HF_модели> [--prefix e5|bge|none]
+  python -m evaluation.experiments --reranker <путь_к_модели> [--top-k 3] [--base results/file_store/.../..._scores.csv]
 """
 from __future__ import annotations
 
@@ -38,12 +38,12 @@ import numpy as np
 
 log = logging.getLogger("experiments")
 
-GOLD_PATH = "gold.csv"
+GOLD_PATH = "data/gold.csv"
 DEFAULT_MODEL_FILES = [
-    "file_store/sergeyzh/rubert-large-uncased-sts_scores.csv",
-    "file_store/ai-forever/ru-en-RoSBERTa_scores.csv",
-    "file_store/sberbank-ai/sbert_large_nlu_ru_scores.csv",
-    "file_store/Qwen/Qwen3-Embedding-4B_scores.csv",
+    "results/file_store/sergeyzh/rubert-large-uncased-sts_scores.csv",
+    "results/file_store/ai-forever/ru-en-RoSBERTa_scores.csv",
+    "results/file_store/sberbank-ai/sbert_large_nlu_ru_scores.csv",
+    "results/file_store/Qwen/Qwen3-Embedding-4B_scores.csv",
 ]
 
 

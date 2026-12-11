@@ -57,11 +57,11 @@ def _model_slug(name: str) -> str:
 
 MODEL_SLUG = _model_slug(MODEL_NAME)
 
-INPUT_PATH    = "data.txt"
+INPUT_PATH    = "data/data.txt"
 CACHE_PATH    = f"cache_store/{MODEL_SLUG}_embeddings_cache.pkl"
-RESULT_PATH   = f"file_store/{MODEL_NAME}_result.csv"
-REJECTED_PATH = f"file_store/{MODEL_NAME}_rejected.csv"
-SCORES_PATH   = f"file_store/{MODEL_NAME}_scores.csv"
+RESULT_PATH   = f"results/file_store/{MODEL_NAME}_result.csv"
+REJECTED_PATH = f"results/file_store/{MODEL_NAME}_rejected.csv"
+SCORES_PATH   = f"results/file_store/{MODEL_NAME}_scores.csv"
 
 USE_GPU        = False
 TORCH_DTYPE    = "float32"     # None → SentenceTransformer выберет float32 на CPU
