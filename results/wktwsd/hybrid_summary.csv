@@ -1,0 +1,15 @@
+model,method,n_groups,top1_hits,top1,changed_choices,fixes,breaks
+sbert_large_nlu_ru,saved_baseline,137,115,0.839416,0,0,0
+sbert_large_nlu_ru,saved_baseline_plus_relation,137,115,0.839416,0,0,0
+sbert_large_nlu_ru,cosine_plus_extended_lesk,137,117,0.854015,2,2,0
+sbert_large_nlu_ru,cosine_plus_extended_lesk_plus_relation,137,117,0.854015,2,2,0
+rubert-large-uncased-sts,saved_baseline,137,123,0.897810,0,0,0
+rubert-large-uncased-sts,saved_baseline_plus_relation,137,123,0.897810,0,0,0
+rubert-large-uncased-sts,cosine_plus_extended_lesk,137,122,0.890511,3,1,2
+rubert-large-uncased-sts,cosine_plus_extended_lesk_plus_relation,137,122,0.890511,3,1,2
+Qwen3-Embedding-4B,saved_baseline,137,115,0.839416,0,0,0
+Qwen3-Embedding-4B,saved_baseline_plus_relation,137,116,0.846715,1,1,0
+ru-en-RoSBERTa,saved_baseline,137,124,0.905109,0,0,0
+ru-en-RoSBERTa,saved_baseline_plus_relation,137,124,0.905109,0,0,0
+ru-en-RoSBERTa,cosine_plus_extended_lesk,137,123,0.897810,1,0,1
+ru-en-RoSBERTa,cosine_plus_extended_lesk_plus_relation,137,124,0.905109,0,0,0

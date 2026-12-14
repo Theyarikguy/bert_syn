@@ -1,0 +1,337 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=22mm]{geometry}
+\usepackage{fontspec}
+\setmainfont{DejaVu Serif}
+\setmonofont{DejaVu Sans Mono}
+\usepackage{amsmath,booktabs,longtable,tabularx,graphicx}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\renewcommand{\arraystretch}{1.17}
+\title{Synonym-sense benchmarks}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Methods}
+
+The pipeline ranks candidate dictionary definitions with sentence embeddings. The hybrid score adds Dice token overlap to embedding cosine similarity, and the first-sense baseline selects the first dictionary sense. The SQLite exporter preserves the original heuristic rows and adds reciprocal sense links for \texttt{syn\_loop} and exact-definition synonym links for \texttt{syn\_same\_def}. The expanded-file benchmark scores those candidates and checks exact membership in the corresponding original file. Its word-filtered variant restricts candidates to source words seen in the original file. BGE jointly scores the source headword and definition against each shortlisted synonym and definition, then reorders the top three per group. For human review, a seeded sampler draws general and lexically challenging groups from SQLite, shuffles their distinct candidate definitions, and exports blank labels. \href{\detokenize{pipelines/main.py}}{Pipeline} \(\cdot\) \href{\detokenize{pipelines/baseline.py}}{First-sense baseline} \(\cdot\) \href{\detokenize{database/export_synonym_pairs.py}}{Exporter} \(\cdot\) \href{\detokenize{evaluation/compare_synonym_datasets.py}}{Benchmark} \(\cdot\) \href{\detokenize{evaluation/rerank_syn_loop.py}}{BGE comparison} \(\cdot\) \href{\detokenize{database/sample_synonym_review.py}}{Review sampler}
+
+\section{Metrics}
+Let \(G\) be the reference groups, \(G_{\mathrm{cov}}\) the groups with candidates,
+\(A_g\) the accepted answers for group \(g\), and \(C_g^{(k)}\) the set of its
+first \(k\) candidates. Write \(C_g\) for all candidates in the group. The
+indicator \(\mathbf{1}\{\cdot\}\) is one when its condition holds and zero otherwise.
+
+
+The evaluator normalizes definition whitespace when comparing grouped answers. The global retrieval metrics use exact CSV-row membership.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.30\linewidth}>{\raggedright\arraybackslash}p{0.66\linewidth}@{}}
+\toprule
+\textbf{Metric} & \textbf{Formula or definition} \\
+\midrule
+\endhead
+Group coverage & \(\frac{\text{covered groups}}{\text{reference groups}}\) \\
+Top-k accuracy & \(\frac{1}{|G|}\sum_{g\in G}\mathbf{1}\{C_g^{(k)}\cap A_g\ne\emptyset\}\) \\
+Precision@1 on covered groups & \(\frac{1}{|G_{\mathrm{cov}}|}\sum_{g\in G_{\mathrm{cov}}}\mathbf{1}\{C_g^{(1)}\cap A_g\ne\emptyset\}\) \\
+Group recall-any & \(\frac{1}{|G|}\sum_{g\in G}\mathbf{1}\{C_g\cap A_g\ne\emptyset\}\) \\
+Group recall-all & \(\frac{1}{|G|}\sum_{g\in G}\mathbf{1}\{A_g\subseteq C_g\}\) \\
+Candidate precision & \(\frac{\text{accepted candidate rows in }G}{\text{all candidate rows in }G}\) \\
+Mixed-group top-k & Same top-k formula, restricted to reference groups containing both original and added rows. \\
+Original rows available & count of original rows present in the expanded candidate pool \\
+Hits at original count & Let \(K=\min(\text{original rows},\text{pool size})\). This is count of original rows among the first K rows in the global ranking. \\
+Global precision at original count & \(\frac{\text{hits at original count}}{K}\) \\
+Global recall at original count & \(\frac{\text{hits at original count}}{\text{original row count}}\). It equals precision when K equals the original row count. \\
+Average precision (AP) & For each distinct score threshold \texttt{t}, let \texttt{h\_t} be the original rows tied at that score, \texttt{H\_t} the cumulative original rows through that score, and \texttt{R\_t} the cumulative rows through that score. \(\operatorname{AP}=\frac{1}{\lvert O\rvert}\sum_t h_t\frac{H_t}{R_t},\quad O=\text{original rows}\). \\
+Word-filtered metrics & Keep expanded rows whose source word (\texttt{слово}) occurs in the corresponding original CSV, then apply the global formulas to that pool. \\
+Reranking delta & hits after \(-\) hits before for counts, or 100 \(\times\) (rate after \(-\) rate before) for percentage points. \\
+Added rows & expanded row count \(-\) original row count when the expanded file includes every original row. \\
+\bottomrule
+\end{longtable}
+
+For the hybrid score, use unit-length embeddings \texttt{u} and \texttt{v} and sets of lowercase, non-stopword tokens \texttt{A} and \texttt{B}. \(\cos(u,v)=u\cdot v\), \(\operatorname{Dice}(A,B)=\frac{2\lvert A\cap B\rvert}{\lvert A\rvert+\lvert B\rvert}\), and \(\operatorname{score}=\cos(u,v)+0.1\operatorname{Dice}(A,B)\). The implementation returns zero Dice if either token set is empty. The expanded-file benchmark rounds scores to four decimal places and breaks ties by row values. \href{\detokenize{evaluation/accuracy_test_2.py}}{Grouped evaluator} \(\cdot\) \href{\detokenize{evaluation/compare_synonym_datasets.py}}{Global metrics and score calculation}
+
+\section{Human-reviewed gold benchmark}
+
+The reference has 168 data rows across 137 groups, including 28 groups with multiple accepted answers. The models below used the saved candidate scores and had 100\% coverage, recall-any, and recall-all. Candidate precision was 34.08\% for each model. Since every group was covered, precision@1 equals top-1 accuracy. \href{\detokenize{data/gold.csv}}{Gold CSV} \(\cdot\) \href{\detokenize{results/summary.csv}}{Saved summary}
+
+\par\noindent\begin{tabularx}{\linewidth}{@{}Xr@{}}
+\toprule
+\textbf{Model} & \textbf{Top-1} \\
+\midrule
+Sber SBERT & 83.94\% \\
+RuBERT STS & 89.78\% \\
+RoSBERTa & \textbf{90.51\%} \\
+Qwen3 Embedding 4B & 83.94\% \\
+\bottomrule
+\end{tabularx}\par
+
+The earlier analysis recorded 87.6\% top-1 for RuBERT STS using cosine alone. Adding Dice brought it to 89.8\% in that analysis. The Qwen Dice sweep reached 86.1\%, while the saved Qwen score file in the table above yields 83.94\%. The earlier three-model oracle reached 132/137 groups (96.4\%), counting a group as a hit when any of the three models picked an accepted first answer. \href{\detokenize{IMPROVEMENTS.md}}{Historical analysis}
+
+\section{Expanded-file recovery benchmark}
+
+The original \texttt{syn\_same\_def} and \texttt{syn\_loop} files were generated by exact shared definitions and by checking whether the source word appears in the synonym definition, respectively. Their memberships serve as heuristic reference labels. An added row can be a valid sense match and still count as a miss here. The two files are ranked independently.
+
+\par\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Dataset} & \textbf{Original rows} & \textbf{Added rows} & \textbf{Expanded rows} & \textbf{Word-filtered candidates} & \textbf{Reference groups} \\
+\midrule
+\texttt{syn\_loop} & 11,219 & 30,827 & 42,046 & 15,503 & 10,462 \\
+\texttt{syn\_same\_def} & 8,651 & 233 & 8,884 & 8,758 & 7,523 \\
+\bottomrule
+\end{tabular}}\par
+
+All original rows are available in the expanded pools and group coverage is 100\%. \texttt{syn\_loop} groups by source word, source definition, and synonym, then ranks candidate definitions. \texttt{syn\_same\_def} groups by source word and shared definition, then ranks synonym names. Its scoring inputs include both headwords so the paired inputs can differ even when the definition is identical. \href{\detokenize{results/synonym_benchmark/summary.csv}}{Saved expanded-file benchmark}
+
+\subsection{syn\_loop}
+
+\par\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Top-1} & \textbf{Top-2} & \textbf{Top-3} & \textbf{Global AP} & \textbf{Global precision} & \textbf{Filtered AP} & \textbf{Filtered precision} \\
+\midrule
+Sber SBERT & 97.09\% & 99.82\% & 99.97\% & 19.19\% & 6.97\% & 70.98\% & 73.34\% \\
+RuBERT STS & 97.09\% & 99.87\% & 99.98\% & 19.59\% & 7.22\% & 70.94\% & 73.89\% \\
+RoSBERTa & 97.17\% & 99.87\% & 99.99\% & 19.48\% & 7.39\% & 71.22\% & 73.73\% \\
+\bottomrule
+\end{tabular}}\par
+
+\subsection{syn\_same\_def}
+
+\par\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Top-1} & \textbf{Top-2} & \textbf{Top-3} & \textbf{Global AP} & \textbf{Global precision} & \textbf{Filtered AP} & \textbf{Filtered precision} \\
+\midrule
+Sber SBERT & 99.35\% & 100.00\% & 100.00\% & 97.11\% & 97.46\% & 98.67\% & 98.77\% \\
+RuBERT STS & 99.36\% & 100.00\% & 100.00\% & 97.15\% & 97.50\% & 98.63\% & 98.80\% \\
+RoSBERTa & 99.18\% & 100.00\% & 100.00\% & 98.11\% & 97.55\% & 99.19\% & 98.82\% \\
+\bottomrule
+\end{tabular}}\par
+
+The candidate pool drives much of the global precision difference. The original rows account for 26.68\% of the expanded \texttt{syn\_loop} pool and 97.38\% of the expanded \texttt{syn\_same\_def} pool. Source-word filtering raised RoSBERTa’s \texttt{syn\_loop} hit count from 829 to 8,272 at the same cutoff. The high grouped accuracy also reflects how often there are no added candidates in a reference group.
+
+\subsection{Dice-only comparison on mixed groups}
+
+\par\noindent\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+\textbf{Dataset} & \textbf{Mixed groups} & \textbf{Dice-only top-1} & \textbf{RoSBERTa + Dice top-1} \\
+\midrule
+\texttt{syn\_loop} & 633 & 44.55\% & 53.24\% \\
+\texttt{syn\_same\_def} & 106 & 52.83\% & 41.51\% \\
+\bottomrule
+\end{tabularx}\par
+
+The Dice-only check used gloss tokens for \texttt{syn\_loop} and headword tokens for \texttt{syn\_same\_def}. For \texttt{syn\_same\_def}, the hybrid benchmark used headwords plus the shared definition. These results compare two scoring setups with different input text.
+
+\section{BGE top-three reranking on syn\_loop}
+
+BGE reorders each embedding model’s top three candidates. Each arrow shows the baseline and reranked values. All three original rankings use the same 10,462 reference groups, of which 633 are mixed. Top-3 accuracy stays fixed because the shortlist membership is fixed. \href{\detokenize{results/synonym_benchmark/bge_rerank/summary.csv}}{Saved BGE accuracy summary}
+
+\subsection{All 10,462 reference groups}
+
+\par\noindent\begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Top-1} & \textbf{Top-2} & \textbf{Top-3} & \textbf{Rank-1 gain} \\
+\midrule
+Sber SBERT & 97.09\% \(\to\) 97.69\% & 99.82\% \(\to\) 99.88\% & 99.97\% \(\to\) 99.97\% & 62 \\
+RuBERT STS & 97.09\% \(\to\) 97.69\% & 99.87\% \(\to\) 99.88\% & 99.98\% \(\to\) 99.98\% & 62 \\
+RoSBERTa & 97.17\% \(\to\) 97.70\% & 99.87\% \(\to\) 99.86\% & 99.99\% \(\to\) 99.99\% & 55 \\
+\bottomrule
+\end{tabularx}\par
+
+\subsection{633 mixed groups}
+
+\par\noindent\begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Top-1} & \textbf{Top-2} & \textbf{Top-3} & \textbf{Rank-1 gain} \\
+\midrule
+Sber SBERT & 51.97\% \(\to\) 61.77\% & 97.00\% \(\to\) 97.95\% & 99.53\% \(\to\) 99.53\% & 62 \\
+RuBERT STS & 51.97\% \(\to\) 61.77\% & 97.79\% \(\to\) 97.95\% & 99.68\% \(\to\) 99.68\% & 62 \\
+RoSBERTa & 53.24\% \(\to\) 61.93\% & 97.79\% \(\to\) 97.63\% & 99.84\% \(\to\) 99.84\% & 55 \\
+\bottomrule
+\end{tabularx}\par
+
+\subsection{Word-filtered precision with BGE}
+
+The pool contains 15,503 candidates and the cutoff is 11,219. BGE permutes the top three rows within each group’s existing embedding rank slots. A group affects precision only if its top-three slots straddle the global cutoff and their labels differ. \href{\detokenize{results/synonym_benchmark/bge_rerank/word_filtered_precision.csv}}{Saved precision comparison}
+
+\par\noindent\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Hits before \(\to\) after} & \textbf{Precision before \(\to\) after} & \textbf{Gain (pp)} \\
+\midrule
+Sber SBERT & 8228 \(\to\) 8251 & 73.34\% \(\to\) 73.54\% & +0.21 \\
+RuBERT STS & 8290 \(\to\) 8313 & 73.89\% \(\to\) 74.10\% & +0.21 \\
+RoSBERTa & 8272 \(\to\) 8292 & 73.73\% \(\to\) 73.91\% & +0.18 \\
+\bottomrule
+\end{tabularx}\par
+
+\section{Review sample and draft labels}
+
+The review sample excludes source words already in \texttt{gold.csv}. The general slice was randomly sampled. The challenge slice requires multiple distinct candidates and a non-identical candidate definition with token Dice of at least 0.35. The CSV has one row per distinct candidate definition and blank judgment fields. \href{\detokenize{data/synonym_review.csv}}{Review sample} \(\cdot\) \href{\detokenize{database/sample_synonym_review.py}}{Sampler}
+
+\par\noindent\begin{tabularx}{\linewidth}{@{}Xr@{}}
+\toprule
+\textbf{Item} & \textbf{Count} \\
+\midrule
+Sampled groups & 100 \\
+General groups & 70 \\
+Challenge groups & 30 \\
+Candidate definitions & 252 \\
+AI draft rows labeled same sense & 77 \\
+AI draft rows labeled different sense & 138 \\
+AI draft rows labeled uncertain & 37 \\
+AI draft groups with a proposed match & 72 \\
+AI draft groups with multiple proposed matches & 5 \\
+AI draft groups with only definite non-matches & 10 \\
+AI draft groups with no proposed match and some uncertainty & 18 \\
+Rows in the separate gold-format draft export & 114 \\
+\bottomrule
+\end{tabularx}\par
+
+The AI draft and gold-format export were produced in the project chat. The export contains 77 proposed matches and 37 uncertain rows. Human verification is pending, and the human-reviewed benchmark above uses only \texttt{data/gold.csv}.
+
+\section{WKTWSD on human-reviewed gold}
+
+The monolingual WKTWSD adaptation follows Meyer and Gurevych (2012),
+Sections 3.1--3.2. It selects the first rule that proposes any target
+sense and keeps all senses proposed by that rule. It uses Russian
+\texttt{pymorphy3} lemmas, the project's stop words for gloss overlap,
+and \texttt{app.db} synonym links for the graph rules. The source-lemma
+rule also accepts contiguous multiword lemmas. Plain Lesk is a separate
+comparison at the same threshold of two and is outside the cascade.
+Structured linguistic labels require a separate sense-ID-to-label CSV.
+Cross-language translation features are outside this Russian synonym task.
+\href{\detokenize{evaluation/wktwsd.py}}{Implementation}
+\(\cdot\) \href{\detokenize{results/wktwsd/summary.csv}}{Saved metrics}
+\(\cdot\) \href{\detokenize{results/wktwsd/details.csv}}{Per-group predictions}
+
+\paragraph{How Lesk scores an overlap.}
+Plain Lesk counts distinct shared words in two dictionary definitions after
+lemmatization and stop-word removal. In the review sample, both
+\textit{индюшка} and the bird sense of \textit{индейка} contain
+\textit{крупная домашняя птица}. The shared lemmas are
+\textit{крупный, домашний, птица}, so plain Lesk scores this pair as \(3\).
+Extended Lesk gives the uninterrupted three-word sequence a score of
+\(3^2=9\). If those same three lemmas were shared only as isolated words,
+the extended contribution would be \(1^2+1^2+1^2=3\). The
+implementation repeatedly takes a longest unused matching sequence and
+adds its squared length. The WKTWSD rule selects all candidates tied for
+the highest Extended Lesk score when that score is at least two.
+
+Here, TP counts accepted candidate glosses selected by a rule, FP counts
+selected glosses absent from gold, FN counts missed gold glosses, and TN
+counts unselected candidate glosses absent from gold. Candidate precision
+is \(\mathrm{TP}/(\mathrm{TP}+\mathrm{FP})\), recall is
+\(\mathrm{TP}/(\mathrm{TP}+\mathrm{FN})\), F1 is
+\(2\mathrm{TP}/(2\mathrm{TP}+\mathrm{FP}+\mathrm{FN})\), and candidate
+accuracy is \((\mathrm{TP}+\mathrm{TN})/\lvert\text{candidates}\rvert\).
+Group hit rate is the number of groups with any accepted prediction
+divided by the number of groups evaluated. Assigned groups count the
+groups for which a rule was the first rule to fire.
+
+\par\noindent\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Rule & Standalone covered & Standalone precision & Assigned groups \\
+\midrule
+Monosemy & 0 & -- & 0 \\
+Shared labels & 0 & -- & 0 \\
+Relation overlap & 11 & 100.00\% & 11 \\
+Source lemma & 12 & 69.23\% & 12 \\
+Inverse link & 38 & 76.19\% & 23 \\
+Extended Lesk & 48 & 82.00\% & 34 \\
+First sense & 137 & 65.69\% & 57 \\
+Plain Lesk & 48 & 80.39\% & -- \\
+\bottomrule
+\end{tabularx}\par
+
+There were 137 groups, 493 candidate glosses and 168 accepted target
+glosses. The cascade found an accepted gloss in 111 groups (81.02\%),
+compared with 90 groups (65.69\%) for first sense alone. Cascade
+candidate precision was 77.62\%, recall was 66.07\%, F1 was 71.38\%,
+and candidate accuracy was 81.95\%. No target was monosemous and no
+structured labels were supplied. The cascade can return multiple
+answers, so its group hit rate measures a different outcome from the
+embedding top-1 metric.
+
+
+\subsection{WKTWSD rules as signals for the embedding rankers}
+
+This diagnostic reused the 137 gold groups and each embedding model's
+saved score file. For each rule independently, we replaced the
+embedding model's first prediction only when the rule selected exactly
+one gloss and that gloss was in the model's scored candidate pool.
+A fix changes a wrong top-1 to an accepted answer. A break changes an
+accepted top-1 to a wrong answer. Net change in correct predictions
+equals fixes minus breaks. Each cell below lists fixes / breaks.
+\href{\detokenize{results/wktwsd/details.csv}}{Rule predictions}
+\(\cdot\) \href{\detokenize{results/file_store/}}{Saved model scores}
+
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Model & Relation overlap & Source lemma & Inverse link & Extended Lesk \\
+\midrule
+Sber SBERT & 1 / 0 & 2 / 2 & 2 / 4 & 1 / 0 \\
+RuBERT STS & 0 / 0 & 0 / 2 & 1 / 4 & 1 / 3 \\
+Qwen3 Embedding 4B & 1 / 0 & 0 / 1 & 2 / 4 & 1 / 3 \\
+RoSBERTa & 0 / 0 & 1 / 1 & 0 / 5 & 1 / 3 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Relation overlap is the first graph signal worth testing. It was
+correct on all 11 groups it covered and gave two models one additional
+top-1 hit each. RoSBERTa already got all 11 groups right. Extended Lesk
+is a candidate lexical feature for reranking ambiguous groups. Compare
+it with Dice on a held-out set before choosing a weight, since forcing
+its choice cost RoSBERTa two net hits in this diagnostic.
+Source-lemma and inverse-link matches can serve as supporting features.
+Neither improved any model as an unrestricted override here. Shared
+linguistic labels require annotated sense labels, and monosemy had no
+coverage in this benchmark.
+
+
+\subsection{Relation tie-break and Extended Lesk replacement}
+
+We evaluated two changes on the same 137 gold groups and saved candidate
+pools. Given the leader's score \(s_{\max}\), the relation tie-break can
+prefer the highest-scoring candidate with relation Jaccard at least
+\(0.5\) among candidates scoring at least \(s_{\max}-0.02\).
+When no candidate qualifies, the initial first choice stands.
+In the lexical experiment, we replaced Dice with scaled Extended Lesk.
+For lemmatized, filtered token sequences \(A\) and \(B\), the replacement
+score was
+\[
+    \operatorname{cosine}(u,v) + 0.10\,
+    \frac{\operatorname{ExtLesk}(A,B)}{|A|\,|B|}.
+\]
+The overlap term is zero for an empty sequence. The constants were
+fixed for this comparison. The three matched embedding caches reproduced
+all corresponding saved cosine-plus-Dice scores within their rounding
+precision. Qwen's saved scores had no matching cosine cache, so only the
+relation tie-break was evaluated for Qwen. All rates below are top-1
+accuracy. All groups were covered, so precision at rank one is the same.
+\href{\detokenize{evaluation/wktwsd_hybrid.py}}{Implementation}
+\(\cdot\) \href{\detokenize{results/wktwsd/hybrid_summary.csv}}{Saved comparison}
+
+\par\noindent\begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+\toprule
+Model & Saved baseline & With tie-break & Lesk & Lesk + tie-break \\
+\midrule
+Sber SBERT & 83.94\% & 83.94\% & 85.40\% & 85.40\% \\
+RuBERT STS & 89.78\% & 89.78\% & 89.05\% & 89.05\% \\
+Qwen3 Embedding 4B & 83.94\% & 84.67\% & -- & -- \\
+RoSBERTa & 90.51\% & 90.51\% & 89.78\% & 90.51\% \\
+\bottomrule
+\end{tabularx}\par
+
+The relation tie-break corrected one Qwen group and made no changes
+to the other saved baselines. Replacing Dice gave Sber SBERT two more
+correct groups and cost RuBERT STS and RoSBERTa one net hit each.
+The tie-break restored the one lost RoSBERTa hit in the Lesk variant.
+These are paired results on the existing small gold set.
+
+\end{document}

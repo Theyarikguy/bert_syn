@@ -1,0 +1,4 @@
+model,filtered_candidates,cutoff,baseline_hits,reranked_hits,baseline_precision,reranked_precision
+sberbank-ai/sbert_large_nlu_ru,15503,11219,8228,8251,0.7333986986362421,0.7354487922274713
+sergeyzh/rubert-large-uncased-sts,15503,11219,8290,8313,0.7389250378821642,0.7409751314733933
+ai-forever/ru-en-RoSBERTa,15503,11219,8272,8292,0.7373206168107674,0.7391033068900972
